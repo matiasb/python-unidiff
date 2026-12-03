@@ -35,6 +35,46 @@ from unidiff.errors import UnidiffParseError
 class TestUnidiffParser(unittest.TestCase):
     """Tests for Unified Diff Parser."""
 
+    def test_git_empty_file_modifications(self):
+        for metadata_only in (False, True):
+            for source, target in (('a/file', 'b/file'), ('file', 'file')):
+                for hunk in ('@@ -0,0 +1 @@\n+content\n',
+                             '@@ -1 +0,0 @@\n-content\n'):
+                    with self.subTest(metadata_only=metadata_only,
+                                      source=source, hunk=hunk):
+                        diff = ('diff --git {source} {target}\n'
+                                'index e69de29..d95f3ad 100644\n'
+                                '--- {source}\n'
+                                '+++ {target}\n{hunk}').format(
+                                    source=source, target=target, hunk=hunk)
+                        patch = PatchSet(diff, metadata_only=metadata_only)
+                        self.assertFalse(patch[0].is_added_file)
+                        self.assertFalse(patch[0].is_removed_file)
+                        self.assertTrue(patch[0].is_modified_file)
+                        self.assertEqual(patch.added_files, [])
+                        self.assertEqual(patch.removed_files, [])
+                        self.assertEqual(patch.modified_files, [patch[0]])
+
+    def test_git_real_additions_and_removals(self):
+        for metadata_only in (False, True):
+            for added in (False, True):
+                with self.subTest(metadata_only=metadata_only, added=added):
+                    source = '/dev/null' if added else 'a/file'
+                    target = 'b/file' if added else '/dev/null'
+                    mode = 'new' if added else 'deleted'
+                    hunk = ('@@ -0,0 +1 @@\n+content\n' if added else
+                            '@@ -1 +0,0 @@\n-content\n')
+                    diff = ('diff --git a/file b/file\n'
+                            '{mode} file mode 100644\n'
+                            '--- {source}\n'
+                            '+++ {target}\n{hunk}').format(
+                                mode=mode, source=source, target=target,
+                                hunk=hunk)
+                    patch = PatchSet(diff, metadata_only=metadata_only)
+                    self.assertEqual(patch[0].is_added_file, added)
+                    self.assertEqual(patch[0].is_removed_file, not added)
+                    self.assertFalse(patch[0].is_modified_file)
+
     def setUp(self):
         super(TestUnidiffParser, self).setUp()
         self.samples_dir = os.path.dirname(os.path.realpath(__file__))

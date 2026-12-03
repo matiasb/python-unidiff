@@ -416,6 +416,8 @@ class PatchedFile(list[Hunk]):
         """Return True if this patch adds the file."""
         if self.source_file == DEV_NULL:
             return True
+        if self._is_git_diff:
+            return False
         return (len(self) == 1 and self[0].source_start == 0 and
                 self[0].source_length == 0)
 
@@ -424,8 +426,16 @@ class PatchedFile(list[Hunk]):
         """Return True if this patch removes the file."""
         if self.target_file == DEV_NULL:
             return True
+        if self._is_git_diff:
+            return False
         return (len(self) == 1 and self[0].target_start == 0 and
                 self[0].target_length == 0)
+
+    @property
+    def _is_git_diff(self) -> bool:
+        """Git identifies added and removed files explicitly, even when empty."""
+        return bool(self.patch_info and
+                    self.patch_info[0].startswith('diff --git '))
 
     @property
     def is_modified_file(self) -> bool:
