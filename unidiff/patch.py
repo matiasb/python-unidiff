@@ -362,11 +362,11 @@ class PatchedFile(list[Hunk]):
         last_hunk.append(
             Line(LINE_VALUE_NO_NEWLINE + '\n', line_type=LINE_TYPE_NO_NEWLINE))
 
-    def _append_trailing_empty_line(self) -> None:
+    def _append_trailing_empty_line(self, value: str = '\n') -> None:
         if not self:
             raise UnidiffParseError('Unexpected trailing newline character')
         last_hunk = self[-1]
-        last_hunk.append(Line('\n', line_type=LINE_TYPE_EMPTY))
+        last_hunk.append(Line(value, line_type=LINE_TYPE_EMPTY))
 
     @property
     def path(self) -> str:
@@ -492,10 +492,14 @@ class PatchSet(list[PatchedFile]):
             if encoding is not None:
                 line = line.decode(encoding)
 
+            # Match CRLF headers as LF without changing stored patch info or
+            # the hunk body lines consumed directly from diff_lines.
+            header = line[:-2] + '\n' if line.endswith('\r\n') else line
+
             # check for a git file rename
-            is_diff_git_header = RE_DIFF_GIT_HEADER.match(line) or \
-                RE_DIFF_GIT_HEADER_URI_LIKE.match(line) or \
-                RE_DIFF_GIT_HEADER_NO_PREFIX.match(line)
+            is_diff_git_header = RE_DIFF_GIT_HEADER.match(header) or \
+                RE_DIFF_GIT_HEADER_URI_LIKE.match(header) or \
+                RE_DIFF_GIT_HEADER_NO_PREFIX.match(header)
             if is_diff_git_header:
                 patch_info = PatchInfo()
                 source_file = is_diff_git_header.group('source')
@@ -508,7 +512,7 @@ class PatchSet(list[PatchedFile]):
                 continue
 
             # check for a git new file
-            is_diff_git_new_file = RE_DIFF_GIT_NEW_FILE.match(line)
+            is_diff_git_new_file = RE_DIFF_GIT_NEW_FILE.match(header)
             if is_diff_git_new_file:
                 if current_file is None or patch_info is None:
                     raise UnidiffParseError('Unexpected new file found: %s' % line)
@@ -518,7 +522,7 @@ class PatchSet(list[PatchedFile]):
                 continue
 
             # check for a git deleted file
-            is_diff_git_deleted_file = RE_DIFF_GIT_DELETED_FILE.match(line)
+            is_diff_git_deleted_file = RE_DIFF_GIT_DELETED_FILE.match(header)
             if is_diff_git_deleted_file:
                 if current_file is None or patch_info is None:
                     raise UnidiffParseError('Unexpected deleted file found: %s' % line)
@@ -530,31 +534,31 @@ class PatchSet(list[PatchedFile]):
             # check for git file mode change / index lines (extract the mode
             # but keep the line as patch info so the diff still round-trips)
             if current_file is not None and patch_info is not None:
-                is_diff_git_old_mode = RE_DIFF_GIT_OLD_MODE.match(line)
+                is_diff_git_old_mode = RE_DIFF_GIT_OLD_MODE.match(header)
                 if is_diff_git_old_mode:
                     current_file.source_mode = is_diff_git_old_mode.group('mode')
                     patch_info.append(line)
                     continue
 
-                is_diff_git_new_mode = RE_DIFF_GIT_NEW_MODE.match(line)
+                is_diff_git_new_mode = RE_DIFF_GIT_NEW_MODE.match(header)
                 if is_diff_git_new_mode:
                     current_file.target_mode = is_diff_git_new_mode.group('mode')
                     patch_info.append(line)
                     continue
 
-                is_diff_git_rename_from = RE_DIFF_GIT_RENAME_FROM.match(line)
+                is_diff_git_rename_from = RE_DIFF_GIT_RENAME_FROM.match(header)
                 if is_diff_git_rename_from:
                     current_file.rename_from = is_diff_git_rename_from.group('filename')
                     patch_info.append(line)
                     continue
 
-                is_diff_git_rename_to = RE_DIFF_GIT_RENAME_TO.match(line)
+                is_diff_git_rename_to = RE_DIFF_GIT_RENAME_TO.match(header)
                 if is_diff_git_rename_to:
                     current_file.rename_to = is_diff_git_rename_to.group('filename')
                     patch_info.append(line)
                     continue
 
-                is_diff_git_index = RE_DIFF_GIT_INDEX.match(line)
+                is_diff_git_index = RE_DIFF_GIT_INDEX.match(header)
                 if is_diff_git_index:
                     # an unchanged index mode applies to both source and target
                     mode = is_diff_git_index.group('mode')
@@ -566,7 +570,7 @@ class PatchSet(list[PatchedFile]):
                     continue
 
             # check for source file header
-            is_source_filename = RE_SOURCE_FILENAME.match(line)
+            is_source_filename = RE_SOURCE_FILENAME.match(header)
             if is_source_filename:
                 source_file = is_source_filename.group('filename')
                 source_timestamp = is_source_filename.group('timestamp')
@@ -581,7 +585,7 @@ class PatchSet(list[PatchedFile]):
                 continue
 
             # check for target file header
-            is_target_filename = RE_TARGET_FILENAME.match(line)
+            is_target_filename = RE_TARGET_FILENAME.match(header)
             if is_target_filename:
                 target_file = is_target_filename.group('filename')
                 target_timestamp = is_target_filename.group('timestamp')
@@ -607,16 +611,16 @@ class PatchSet(list[PatchedFile]):
                 continue
 
             # check for hunk header
-            is_hunk_header = RE_HUNK_HEADER.match(line)
+            is_hunk_header = RE_HUNK_HEADER.match(header)
             if is_hunk_header:
                 patch_info = None
                 if current_file is None:
                     raise UnidiffParseError('Unexpected hunk found: %s' % line)
-                current_file._parse_hunk(line, diff_lines, encoding, metadata_only)
+                current_file._parse_hunk(header, diff_lines, encoding, metadata_only)
                 continue
 
             # check for no newline marker
-            is_no_newline = RE_NO_NEWLINE_MARKER.match(line)
+            is_no_newline = RE_NO_NEWLINE_MARKER.match(header)
             if is_no_newline:
                 if current_file is None:
                     raise UnidiffParseError('Unexpected marker: %s' % line)
@@ -627,8 +631,8 @@ class PatchSet(list[PatchedFile]):
             # empty line to the current file when it actually has hunks,
             # otherwise (e.g. a hunkless rename in git format-patch output) it
             # is just a separator and belongs to the surrounding patch info
-            if line == '\n' and current_file:
-                current_file._append_trailing_empty_line()
+            if header == '\n' and current_file:
+                current_file._append_trailing_empty_line(line)
                 continue
 
             # if nothing has matched above then this line is a patch info
@@ -636,7 +640,7 @@ class PatchSet(list[PatchedFile]):
                 current_file = None
                 patch_info = PatchInfo()
 
-            is_binary_diff = RE_BINARY_DIFF.match(line)
+            is_binary_diff = RE_BINARY_DIFF.match(header)
             if is_binary_diff:
                 source_file = is_binary_diff.group('source_filename')
                 # formats like hg's "Binary file X has changed" carry no
@@ -655,7 +659,7 @@ class PatchSet(list[PatchedFile]):
                 current_file = None
                 continue
 
-            if line == 'GIT binary patch\n':
+            if header == 'GIT binary patch\n':
                 if current_file is None:
                     raise UnidiffParseError('Unexpected binary patch marker: %s' % line)
                 current_file.is_binary_file = True
