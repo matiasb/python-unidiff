@@ -362,11 +362,11 @@ class PatchedFile(list[Hunk]):
         last_hunk.append(
             Line(LINE_VALUE_NO_NEWLINE + '\n', line_type=LINE_TYPE_NO_NEWLINE))
 
-    def _append_trailing_empty_line(self) -> None:
+    def _append_trailing_empty_line(self, value: str = '\n') -> None:
         if not self:
             raise UnidiffParseError('Unexpected trailing newline character')
         last_hunk = self[-1]
-        last_hunk.append(Line('\n', line_type=LINE_TYPE_EMPTY))
+        last_hunk.append(Line(value, line_type=LINE_TYPE_EMPTY))
 
     @property
     def path(self) -> str:
@@ -631,8 +631,8 @@ class PatchSet(list[PatchedFile]):
             # empty line to the current file when it actually has hunks,
             # otherwise (e.g. a hunkless rename in git format-patch output) it
             # is just a separator and belongs to the surrounding patch info
-            if line == '\n' and current_file:
-                current_file._append_trailing_empty_line()
+            if header == '\n' and current_file:
+                current_file._append_trailing_empty_line(line)
                 continue
 
             # if nothing has matched above then this line is a patch info

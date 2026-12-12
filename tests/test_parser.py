@@ -203,6 +203,24 @@ class TestUnidiffParser(unittest.TestCase):
         self.assertTrue(patched_file.is_binary_file)
         self.assertEqual(patched_file.path, 'image')
 
+    def test_crlf_empty_line_between_hunks(self):
+        diff = ('--- a/file\n'
+                '+++ b/file\n'
+                '@@ -1 +1 @@\n'
+                '-a\n'
+                '+b\n'
+                '\r\n'
+                '@@ -3 +3 @@\n'
+                '-c\n'
+                '+d\n')
+        for metadata_only in (False, True):
+            with self.subTest(metadata_only=metadata_only):
+                patched_file = PatchSet(diff, metadata_only=metadata_only)[0]
+                self.assertEqual(len(patched_file), 2)
+                self.assertEqual((patched_file.added, patched_file.removed), (2, 2))
+                if not metadata_only:
+                    self.assertEqual(patched_file[0][-1].value, '\r\n')
+
     def test_print_hunks_without_gaps(self):
         with codecs.open(self.sample_file, 'r', encoding='utf-8') as diff_file:
             res = PatchSet(diff_file)
