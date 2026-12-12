@@ -25,6 +25,7 @@
 """Tests for the unified diff parser process."""
 
 import codecs
+import difflib
 import os.path
 import unittest
 
@@ -113,6 +114,94 @@ class TestUnidiffParser(unittest.TestCase):
         self.assertEqual(len(meta), len(full))
         self.assertEqual((meta.added, meta.removed), (full.added, full.removed))
         self.assertEqual((meta.added, meta.removed), (6, 2))
+
+    def test_crlf_diff_headers(self):
+        diff = ''.join(difflib.unified_diff(
+            ['old\r\n'], ['new\r\n'], fromfile='a/file.txt',
+            tofile='b/file.txt', fromfiledate='before', tofiledate='after',
+            lineterm='\r\n'))
+        for metadata_only in (False, True):
+            with self.subTest(metadata_only=metadata_only):
+                patched_file = PatchSet(diff, metadata_only=metadata_only)[0]
+                self.assertEqual(patched_file.source_file, 'a/file.txt')
+                self.assertEqual(patched_file.target_file, 'b/file.txt')
+                self.assertEqual(patched_file.source_timestamp, 'before')
+                self.assertEqual(patched_file.target_timestamp, 'after')
+                self.assertEqual(patched_file[0].section_header, '')
+                self.assertEqual((patched_file.added, patched_file.removed), (1, 1))
+                if not metadata_only:
+                    self.assertEqual(patched_file[0][0].value, 'old\r\n')
+                    self.assertEqual(patched_file[0][1].value, 'new\r\n')
+
+    def test_crlf_git_metadata(self):
+        diff = (
+            'diff --git a/old.txt b/new.txt\r\n'
+            'old mode 100644\r\n'
+            'new mode 100755\r\n'
+            'similarity index 90%\r\n'
+            'rename from old.txt\r\n'
+            'rename to new.txt\r\n'
+            'index abc123..def456 100755\r\n'
+            '--- a/old.txt\r\n'
+            '+++ b/new.txt\r\n'
+            '@@ -1 +1 @@ section\r\n'
+            '-old\r\n'
+            '+new\r\n')
+        patched_file = PatchSet(diff)[0]
+        self.assertEqual(patched_file.source_file, 'a/old.txt')
+        self.assertEqual(patched_file.target_file, 'b/new.txt')
+        self.assertEqual(patched_file.source_mode, '100644')
+        self.assertEqual(patched_file.target_mode, '100755')
+        self.assertEqual(patched_file.rename_from, 'old.txt')
+        self.assertEqual(patched_file.rename_to, 'new.txt')
+        self.assertEqual(patched_file.path, 'new.txt')
+        self.assertEqual(patched_file[0].section_header, 'section')
+        self.assertEqual(patched_file[0][0].value, 'old\r\n')
+        self.assertEqual(patched_file[0][1].value, 'new\r\n')
+        self.assertEqual(str(patched_file.patch_info), diff.split('--- ')[0])
+
+    def test_crlf_filenames_without_timestamps(self):
+        diff = ('--- a/file.txt\r\n'
+                '+++ b/file.txt\r\n'
+                '@@ -1 +1 @@\r\n'
+                '-old\r\n'
+                '+new\r\n')
+        for data in (diff, diff.encode('utf-8'), diff.splitlines(True)):
+            with self.subTest(input_type=type(data).__name__):
+                patched_file = PatchSet(data)[0]
+                self.assertEqual(patched_file.source_file, 'a/file.txt')
+                self.assertEqual(patched_file.target_file, 'b/file.txt')
+                self.assertEqual(patched_file.path, 'file.txt')
+
+    def test_crlf_git_file_modes(self):
+        for marker, mode_attribute, null_attribute in (
+                ('new', 'target_mode', 'source_file'),
+                ('deleted', 'source_mode', 'target_file')):
+            with self.subTest(marker=marker):
+                diff = ('diff --git a/file b/file\r\n'
+                        '%s file mode 120000\r\n' % marker)
+                patched_file = PatchSet(diff)[0]
+                self.assertEqual(getattr(patched_file, mode_attribute), '120000')
+                self.assertEqual(getattr(patched_file, null_attribute), '/dev/null')
+                self.assertTrue(patched_file.is_symlink)
+                self.assertEqual(str(patched_file), diff)
+
+    def test_crlf_git_index_mode(self):
+        diff = ('diff --git a/file b/file\r\n'
+                'index abc123..def456 160000\r\n')
+        patched_file = PatchSet(diff)[0]
+        self.assertEqual(patched_file.source_mode, '160000')
+        self.assertEqual(patched_file.target_mode, '160000')
+        self.assertTrue(patched_file.is_submodule)
+        self.assertEqual(str(patched_file), diff)
+
+    def test_crlf_git_binary_marker(self):
+        diff = ('diff --git a/image b/image\r\n'
+                'index abc123..def456 100644\r\n'
+                'GIT binary patch\r\n')
+        patched_file = PatchSet(diff)[0]
+        self.assertTrue(patched_file.is_binary_file)
+        self.assertEqual(patched_file.path, 'image')
 
     def test_print_hunks_without_gaps(self):
         with codecs.open(self.sample_file, 'r', encoding='utf-8') as diff_file:
