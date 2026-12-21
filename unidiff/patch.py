@@ -577,10 +577,15 @@ class PatchSet(list[PatchedFile]):
                 if current_file is not None and patch_info is None:
                     current_file = None
                 elif current_file is not None:
-                    # The git header can be ambiguous when paths contain spaces.
+                    # Split at the confirmed source boundary so a target
+                    # containing spaces must match in full, not just by suffix.
+                    prefix = 'diff --git %s ' % source_file
                     if (patch_info and current_file.source_file != DEV_NULL and
-                            patch_info[0].startswith('diff --git %s ' % source_file)):
+                            patch_info[0].startswith(prefix)):
                         current_file.source_file = source_file
+                        if current_file.target_file != DEV_NULL:
+                            header = patch_info[0].rstrip('\r\n')
+                            current_file.target_file = header[len(prefix):]
                     current_file.source_timestamp = source_timestamp
                 continue
 
@@ -590,8 +595,8 @@ class PatchSet(list[PatchedFile]):
                 target_file = is_target_filename.group('filename')
                 target_timestamp = is_target_filename.group('timestamp')
                 if current_file is not None and current_file.target_file != target_file:
-                    # Recover an ambiguous split only if the Git header has this target.
-                    if (patch_info and current_file.target_file != DEV_NULL and
+                    # New files have no source path to establish the split.
+                    if (patch_info and current_file.source_file == DEV_NULL and
                             patch_info[0].rstrip('\r\n').endswith(' ' + target_file)):
                         current_file.target_file = target_file
                     else:

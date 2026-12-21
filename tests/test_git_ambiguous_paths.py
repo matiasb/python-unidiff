@@ -7,6 +7,16 @@ from unidiff.errors import UnidiffParseError
 
 
 class TestGitAmbiguousPaths(unittest.TestCase):
+    def test_partial_target_cannot_drop_part_of_git_path(self):
+        text = ('diff --git a/file b/full b/file\n'
+                '--- a/file\n'
+                '+++ b/file\n'
+                '@@ -1 +1 @@\n-x\n+y\n')
+        for metadata_only in (False, True):
+            with self.subTest(metadata_only=metadata_only):
+                with self.assertRaises(UnidiffParseError):
+                    PatchSet(text, metadata_only=metadata_only)
+
     def test_target_missing_from_git_header(self):
         text = ('diff --git a/file b/file\n'
                 '--- a/file\n'
