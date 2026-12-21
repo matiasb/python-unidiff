@@ -577,6 +577,15 @@ class PatchSet(list[PatchedFile]):
                 if current_file is not None and patch_info is None:
                     current_file = None
                 elif current_file is not None:
+                    # Split at the confirmed source boundary so a target
+                    # containing spaces must match in full, not just by suffix.
+                    prefix = 'diff --git %s ' % source_file
+                    if (patch_info and current_file.source_file != DEV_NULL and
+                            patch_info[0].startswith(prefix)):
+                        current_file.source_file = source_file
+                        if current_file.target_file != DEV_NULL:
+                            header = patch_info[0].rstrip('\r\n')
+                            current_file.target_file = header[len(prefix):]
                     current_file.source_timestamp = source_timestamp
                 continue
 
@@ -585,8 +594,13 @@ class PatchSet(list[PatchedFile]):
             if is_target_filename:
                 target_file = is_target_filename.group('filename')
                 target_timestamp = is_target_filename.group('timestamp')
-                if current_file is not None and not (current_file.target_file == target_file):
-                    raise UnidiffParseError('Target without source: %s' % line)
+                if current_file is not None and current_file.target_file != target_file:
+                    # New files have no source path to establish the split.
+                    if (patch_info and current_file.source_file == DEV_NULL and
+                            patch_info[0].rstrip('\r\n').endswith(' ' + target_file)):
+                        current_file.target_file = target_file
+                    else:
+                        raise UnidiffParseError('Target without source: %s' % line)
                 if current_file is None:
                     if source_file is None:
                         # a target header requires a preceding source header
