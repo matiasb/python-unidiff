@@ -775,6 +775,70 @@ class TestUnidiffParser(unittest.TestCase):
         self.assertTrue(res[0].is_rename)
         self.assertEqual(res[0].path, '"th\\303\\251.py"')
 
+    def test_copy_is_not_rename(self):
+        # `git diff -C` reports a copied file with `copy from` / `copy to`;
+        # the source file is kept, so this is not a rename even though the
+        # source and target paths differ
+        diff = (
+            'diff --git a/orig.txt b/copied.txt\n'
+            'similarity index 100%\n'
+            'copy from orig.txt\n'
+            'copy to copied.txt\n'
+        )
+        res = PatchSet(diff)
+
+        self.assertEqual(len(res), 1)
+        self.assertTrue(res[0].is_copy)
+        self.assertFalse(res[0].is_rename)
+        self.assertEqual(res[0].copy_from, 'orig.txt')
+        self.assertEqual(res[0].copy_to, 'copied.txt')
+        self.assertIsNone(res[0].rename_from)
+        self.assertIsNone(res[0].rename_to)
+        self.assertEqual(res[0].path, 'copied.txt')
+        self.assertEqual(str(res), diff)
+
+    def test_copy_with_modification_is_not_rename(self):
+        diff = (
+            'diff --git a/orig.txt b/copied.txt\n'
+            'similarity index 75%\n'
+            'copy from orig.txt\n'
+            'copy to copied.txt\n'
+            'index b2f931a..b80f223 100644\n'
+            '--- a/orig.txt\n'
+            '+++ b/copied.txt\n'
+            '@@ -1,5 +1,5 @@\n'
+            ' one\n'
+            ' two\n'
+            '-three\n'
+            '+THREE\n'
+            ' four\n'
+            ' five\n'
+        )
+        res = PatchSet(diff)
+
+        self.assertTrue(res[0].is_copy)
+        self.assertFalse(res[0].is_rename)
+        self.assertEqual(res[0].path, 'copied.txt')
+        self.assertEqual(res[0].added, 1)
+        self.assertEqual(res[0].removed, 1)
+        self.assertEqual(str(res), diff)
+
+    def test_copy_no_prefix(self):
+        # `git diff -C --no-prefix`: header names carry no a/ b/ prefix,
+        # so the `copy from` / `copy to` lines are the reliable source
+        diff = (
+            'diff --git orig.txt copied.txt\n'
+            'similarity index 100%\n'
+            'copy from orig.txt\n'
+            'copy to copied.txt\n'
+        )
+        res = PatchSet(diff)
+
+        self.assertTrue(res[0].is_copy)
+        self.assertFalse(res[0].is_rename)
+        self.assertEqual(res[0].path, 'copied.txt')
+        self.assertEqual(str(res), diff)
+
     def test_non_git_tree_diff_not_rename(self):
         # `diff -ruN v1 v2` names both trees; this is not a rename
         diff = (
