@@ -58,6 +58,11 @@ RE_DIFF_GIT_NEW_MODE = re.compile(r'^new mode (?P<mode>\d+)$')
 RE_DIFF_GIT_RENAME_FROM = re.compile(r'^rename from (?P<filename>[^\r\n]+)$')
 RE_DIFF_GIT_RENAME_TO = re.compile(r'^rename to (?P<filename>[^\r\n]+)$')
 
+# check diff git copy markers `copy from old.py` / `copy to new.py`
+# (emitted by `git diff -C` / `--find-copies`; paths carry no a/ b/ prefix)
+RE_DIFF_GIT_COPY_FROM = re.compile(r'^copy from (?P<filename>[^\r\n]+)$')
+RE_DIFF_GIT_COPY_TO = re.compile(r'^copy to (?P<filename>[^\r\n]+)$')
+
 # check diff git index line with a trailing mode `index abc..def 100644`
 RE_DIFF_GIT_INDEX = re.compile(
     r'^index [0-9a-f]+\.\.[0-9a-f]+ (?P<mode>\d+)$')
