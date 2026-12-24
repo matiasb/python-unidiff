@@ -46,6 +46,8 @@ from unidiff.constants import (
     RE_DIFF_GIT_NEW_FILE,
     RE_DIFF_GIT_NEW_MODE,
     RE_DIFF_GIT_OLD_MODE,
+    RE_DIFF_GIT_COPY_FROM,
+    RE_DIFF_GIT_COPY_TO,
     RE_DIFF_GIT_RENAME_FROM,
     RE_DIFF_GIT_RENAME_TO,
     RE_HUNK_BODY_LINE,
@@ -230,6 +232,9 @@ class PatchedFile(list[Hunk]):
         # paths from git `rename from` / `rename to` lines; None if missing
         self.rename_from: Optional[str] = None
         self.rename_to: Optional[str] = None
+        # paths from git `copy from` / `copy to` lines; None if missing
+        self.copy_from: Optional[str] = None
+        self.copy_to: Optional[str] = None
 
     def __repr__(self) -> str:
         return "<PatchedFile: %s>" % self.path
@@ -374,6 +379,8 @@ class PatchedFile(list[Hunk]):
         if self.rename_to is not None:
             # git states the new path explicitly, without any prefix
             return self.rename_to
+        if self.copy_to is not None:
+            return self.copy_to
 
         filepath = self.source_file
         if filepath in (None, DEV_NULL) or (
@@ -404,7 +411,15 @@ class PatchedFile(list[Hunk]):
         return sum([hunk.removed for hunk in self])
 
     @property
+    def is_copy(self) -> bool:
+        return self.copy_from is not None and self.copy_to is not None
+
+    @property
     def is_rename(self) -> bool:
+        if self.is_copy:
+            # a copy keeps the source file; it is not a rename, even though
+            # the source and target paths differ
+            return False
         if self.rename_from is not None and self.rename_to is not None:
             return True
         return (self.source_file != DEV_NULL
@@ -551,6 +566,18 @@ class PatchSet(list[PatchedFile]):
                 is_diff_git_rename_to = RE_DIFF_GIT_RENAME_TO.match(line)
                 if is_diff_git_rename_to:
                     current_file.rename_to = is_diff_git_rename_to.group('filename')
+                    patch_info.append(line)
+                    continue
+
+                is_diff_git_copy_from = RE_DIFF_GIT_COPY_FROM.match(line)
+                if is_diff_git_copy_from:
+                    current_file.copy_from = is_diff_git_copy_from.group('filename')
+                    patch_info.append(line)
+                    continue
+
+                is_diff_git_copy_to = RE_DIFF_GIT_COPY_TO.match(line)
+                if is_diff_git_copy_to:
+                    current_file.copy_to = is_diff_git_copy_to.group('filename')
                     patch_info.append(line)
                     continue
 
